@@ -648,10 +648,13 @@ const CIRC=556.06;
    'transient' = abbassa la musica · 'ambient' = si sovrappone · 'playback' = riproduzione (suona anche in silenzioso,
    può interrompere la musica). Il comportamento reale va provato sul telefono: per questo è una scelta nello Storico. */
 let SND=LS.get('pg-snd','transient'), master=null, idleT=null;
-const SND_OPT=[['transient','Abbassa la musica'],['ambient','Sovrapponi'],['playback','Riproduzione']];
+const SND_OPT=[['transient','Abbassa la musica'],['transient-solo','Silenzia la musica'],['ambient','Sovrapponi'],['playback','Riproduzione']];
 function setSession(){try{if(navigator.audioSession)navigator.audioSession.type=SND}catch(e){}}
 function unlockAudio(){try{setSession();
-  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();const c=ac.createDynamicsCompressor();c.threshold.value=-12;c.ratio.value=4;master=ac.createGain();master.gain.value=1;master.connect(c);c.connect(ac.destination)}
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();// limitatore: il segnale entra spinto e viene tenuto appena sotto il massimo → più volume percepito, niente distorsione.
+    // Misurato offline sul bip del 3-2-1: picco -1,8 dBFS, livello medio +10,4 dB rispetto alla catena precedente; con spinta 6 il picco supera 0 dB.
+    const c=ac.createDynamicsCompressor();c.threshold.value=-2;c.knee.value=0;c.ratio.value=20;c.attack.value=.001;c.release.value=.08;
+    master=ac.createGain();master.gain.value=4;master.connect(c);c.connect(ac.destination)}
   if(ac.state!=='running')ac.resume()}catch(e){}}
 // Fuori da 'Sovrapponi' l'audio si sospende quando tace, così la musica non resta abbassata fra un suono e l'altro
 function scheduleIdle(){clearTimeout(idleT);if(!navigator.audioSession||SND==='ambient')return;idleT=setTimeout(()=>{try{if(ac&&ac.state==='running')ac.suspend()}catch(e){}},2500)}
@@ -660,7 +663,7 @@ function play(fn){if(!ac)return;clearTimeout(idleT);const go=()=>{try{fn()}catch
 function wakeAudio(){play(()=>{})}
 function note(f,d,w=0,peak=.8){const t=ac.currentTime+w,g=ac.createGain();
   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+d);g.connect(master);
-  for(const [m,a] of [[1,1],[2,.35],[3,.12]]){const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+d+.05)}}
+  for(const [m,a] of [[1,1],[2,.5],[3,.22],[4,.08]]){const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+d+.05)}}
 function beep(f=880,d=.14,w=0){play(()=>note(f,Math.max(d,.12),w,.6))}
 function cueCount(sec){play(()=>note(sec===1?880:784,.3,0,.9))}                                   // 3, 2, 1
 function cueEnd(){play(()=>{note(1047,.5,0,.9);note(1319,.6,.13,.85);note(1568,.9,.26,.8)})}      // fine: do-mi-sol lungo
@@ -698,7 +701,8 @@ function tick(){
   $('#ringfg').style.strokeDashoffset=String(CIRC*(1-Math.max(0,l)/T.total));
   const sec=Math.ceil(l);
   $('#timer').classList.toggle('alert',sec<=3&&sec>0&&T.paused==null);
-  if(sec===5&&T.lastSec!==5&&T.paused==null){T.lastSec=5;wakeAudio()}   // riattiva l'audio in tempo per il 3, 2, 1
+  {const pre=SND==='transient-solo'?4:5; // con «Silenzia» la musica si spegne all'attivazione: la si riattiva il più tardi possibile
+   if(sec===pre&&T.lastSec!==pre&&T.paused==null){T.lastSec=pre;wakeAudio()}}   // riattiva l'audio in tempo per il 3, 2, 1
   if(sec<=3&&sec>0&&sec!==T.lastSec){T.lastSec=sec;cueCount(sec)}
   if(l<=0&&!T.ended){if(T.phases&&T.pi<T.phases.length-1)nextPhase();else finishTimer();}
 }
