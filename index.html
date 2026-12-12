@@ -280,6 +280,8 @@ details.more .inner{display:grid;gap:10px;padding-top:8px}
 #sheet .pane{width:100%;max-height:88%;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;
   padding:18px max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 #sheet .pane>div{max-width:640px;margin:0 auto;display:grid;gap:12px}
+#sheet .durrow{display:flex;align-items:center;gap:10px;font:600 15px var(--body)}
+#sheet .durrow input{width:90px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 18px var(--body);text-align:center}
 #sheet h2{margin:0;font-family:var(--display);font-weight:800;font-size:26px;text-transform:uppercase}
 #sheet textarea{width:100%;min-height:200px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:14px/1.45 var(--body);padding:12px;resize:vertical;box-sizing:border-box}
 .warn{background:var(--s3);color:var(--on-s3);border-radius:10px;padding:10px 12px;font-weight:600;font-size:14.5px}
@@ -769,9 +771,16 @@ function buildSession(n){
     const done=l.sets[ex.id].filter(s=>s.done).map(s=>({kg:ex.time?null:(s.kg??0),reps:s.reps??(ex.time||ex.reps)}));
     if(done.length)entries.push({id:ex.id,name:ex.name,time:!!ex.time,sets:done,feel:(l.feel||{})[ex.id]||null});
   }
-  return {id:'s'+now,ts:l.start||now,scheda:n,dur:l.start?Math.round((now-l.start)/60000):null,entries,
+  const raw=l.start?Math.round((now-l.start)/60000):null;
+  const s={id:'s'+now,ts:l.start||now,scheda:n,dur:raw,entries,
     creatina:!!l.checks.creatina,stretching:STRETCH.filter(s=>l.checks[s.id]).length};
+  // Scheda rimasta aperta (prima spunta ore o giorni prima): durata non credibile.
+  // Non la si registra: si chiede quella vera e la sessione si data a fine allenamento, cioè adesso.
+  if(raw!=null&&raw>MAXDUR){s.dur=null;s.ts=now;Object.defineProperty(s,'_aperta',{value:{start:l.start,min:raw}})}
+  return s;
 }
+const MAXDUR=180; // minuti oltre i quali la durata calcolata è un errore, non un allenamento
+function apertaDa(m){return m>=1440?Math.round(m/1440)+(Math.round(m/1440)===1?' giorno':' giorni'):Math.round(m/60)+' ore'}
 function sessionText(s){
   const lines=[`${SCHEDE[s.scheda].name} — ${dateIt(s.ts)} ore ${timeIt(s.ts)}${s.dur?` (${s.dur} min)`:''}`];
   for(const e of s.entries)lines.push(`- ${e.name}: `+(e.time?e.sets.map(x=>x.reps+'"').join(', '):e.sets.map(x=>(x.kg?fmtKg(x.kg)+' kg':'CL')+'×'+x.reps).join(', '))+(e.feel?` (${FEEL[e.feel].toLowerCase()})`:''));
@@ -780,10 +789,13 @@ function sessionText(s){
   return lines.join('\n');
 }
 function openSummary(n){
-  const s=buildSession(n);
+  if(document.getElementById('sheet'))return; // un solo riepilogo alla volta: i tocchi ripetuti non ne impilano altri
+  const s=buildSession(n),ap=s._aperta;
   const el=document.createElement('div');el.id='sheet';
   el.innerHTML=`<div class="pane s${n}"><div>
     <h2>Fine ${esc(SCHEDE[n].name)}</h2>
+    ${ap?`<div class="warn">La scheda risultava aperta dal ${dateIt(ap.start)} ore ${timeIt(ap.start)} (${apertaDa(ap.min)}): quella durata non è credibile e non viene registrata. La sessione sarà datata oggi.</div>
+    <div class="durrow"><label for="sumdur">Durata reale (minuti)</label><input id="sumdur" inputmode="numeric" placeholder="es. 70" maxlength="3"></div>`:''}
     ${!s.creatina?'<div class="warn">Creatina non spuntata. Prendila adesso, con acqua.</div>':''}
     ${!s.entries.length?'<div class="warn">Nessuna serie spuntata: non c\'è niente da salvare.</div>':''}
     <label for="sumtxt" class="cue">Riepilogo da incollare in chat per il log:</label>
@@ -792,6 +804,12 @@ function openSummary(n){
     <div class="btnrow"><button data-x="back">Torna alla sessione</button><button data-x="reset">Azzera senza salvare</button></div>
   </div></div>`;
   document.body.appendChild(el);
+  if(ap)el.querySelector('#sumdur').addEventListener('input',ev=>{
+    const v=parseInt(ev.target.value,10);
+    s.dur=(v>=5&&v<=MAXDUR)?v:null;
+    s.ts=Date.now()-(s.dur||0)*60000;
+    el.querySelector('#sumtxt').value=sessionText(s);
+  });
   el.addEventListener('click',async ev=>{
     const x=ev.target.closest('[data-x]');if(ev.target===el){el.remove();return}if(!x)return;
     const k=x.dataset.x;
@@ -805,7 +823,8 @@ function openSummary(n){
   });
 }
 async function saveSession(s){
-  sessions=[s,...sessions.filter(x=>x.id!==s.id)];LS.set('pg-sessions',sessions);return true;
+  // stessa scheda e stesso inizio = stessa sessione: la si sostituisce, non la si aggiunge
+  sessions=[s,...sessions.filter(x=>x.id!==s.id&&!(x.scheda===s.scheda&&x.ts===s.ts))];LS.set('pg-sessions',sessions);return true;
 }
 async function deleteSession(id){
   sessions=sessions.filter(x=>x.id!==id);LS.set('pg-sessions',sessions);render();toast('Sessione eliminata');
