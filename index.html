@@ -488,6 +488,13 @@ function L(n){if(!live[n])live[n]=initLive(n);
   for(const ex of exList(n)) if(!live[n].sets[ex.id]) live[n].sets[ex.id]=initLive(n).sets[ex.id];
   return live[n]}
 function markStart(n){const l=L(n);if(!l.start){l.start=Date.now();saveLive()}}
+/* Scheda "aperta" da più di 3 ore = avviata per sbaglio o mai chiusa: senza spunte si azzera da sola,
+   con spunte si chiede se riprendere da adesso o azzerare. */
+const STALE_MS=180*60000;
+function hasWork(l){return !!l&&(Object.values(l.checks||{}).some(Boolean)||Object.values(l.sets||{}).some(a=>(a||[]).some(s=>s&&s.done)))}
+function isStale(n){const l=live[n];return !!(l&&l.start&&Date.now()-l.start>STALE_MS)}
+function tidyStale(){let ch=false;for(const n of [1,2,3])if(isStale(n)&&!hasWork(live[n])){live[n].start=null;ch=true}if(ch)saveLive()}
+function startedLabel(ts){const d=new Date(ts),oggi=new Date();return d.toDateString()===oggi.toDateString()?`alle ${timeIt(ts)}`:`${dateIt(ts)} alle ${timeIt(ts)}`}
 
 function progress(n){
   const l=L(n);let tot=0,done=0;
@@ -579,6 +586,7 @@ function setRow(ex,s,i){
 }
 
 function render(){
+  tidyStale();
   renderTabs();
   if(tab==='h'){renderHistory();updateBar();return}
   const n=tab, S=SCHEDE[n], l=L(n), nx=nextScheda();
@@ -591,7 +599,9 @@ function render(){
   const v=$('#view');
   v.innerHTML=`${banner}
   <div class="block"><div class="bhead"><h2>${esc(S.name)}</h2><em>${esc(S.focus)}</em></div>
-    ${l.start?`<p class="cue">Iniziata alle ${timeIt(l.start)}</p>`:`<button class="start" data-act="startsess">Inizia sessione</button>`}
+    ${l.start&&isStale(n)?`<div class="warn" style="margin-top:12px">Questa scheda risulta aperta da ${startedLabel(l.start)}. Se ti alleni adesso, riparti dall'ora attuale: le spunte restano.</div>
+      <div class="btnrow" style="margin-top:8px"><button data-act="restartnow" class="pri">Riprendi da adesso</button><button data-act="resetlive">Azzera</button></div>`
+    :l.start?`<p class="cue">Iniziata ${startedLabel(l.start)}</p>`:`<button class="start" data-act="startsess">Inizia sessione</button>`}
   </div>
   <section class="block"><div class="bhead"><h2><span>1</span>Riscaldamento</h2><em>7'</em></div><div class="list">${simpleRow(CARDIO,n,true)}</div></section>
   <section class="block"><div class="bhead"><h2><span>2</span>Mobilità</h2><em>4 × 60"</em></div><div class="list">${MOB.map(m=>simpleRow(m,n,true)).join('')}</div></section>
@@ -733,6 +743,8 @@ document.addEventListener('click',e=>{
   else if(a==='kgm')stepKg(n,b.dataset.k,-1);
   else if(a==='kgp')stepKg(n,b.dataset.k,1);
   else if(a==='startsess'){markStart(n);requestWake();render();toast('Sessione iniziata. Parti dal cardio.')}
+  else if(a==='restartnow'){L(n).start=Date.now();saveLive();requestWake();render();toast('Ripartita da adesso')}
+  else if(a==='resetlive'){if(b.dataset.armed){live[n]=null;saveLive();hideTimer();render();toast('Scheda azzerata')}else{b.dataset.armed='1';b.textContent='Conferma: azzera'}}
   else if(a==='worktimer'){
     const it=[CARDIO,...MOB,...STRETCH].find(x=>x.id===b.dataset.id);markStart(n);
     const ph=phasesFor(it);startTimer({mode:'work',name:it.name,phases:ph,label:ph[0].lab,sub:'',total:ph[0].t,onDone:()=>toggleSimple(n,it.id,true)});
@@ -857,7 +869,7 @@ async function copyText(txt,ta){
 /* ---------- OROLOGIO ---------- */
 function clock(){
   const now=new Date();let t=now.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
-  if(tab!=='h'&&live[tab]&&live[tab].start){t=fmtTime((Date.now()-live[tab].start)/1000).replace(/^(\d+):/,(m,a)=>a+':')+' in sessione'}
+  if(tab!=='h'&&live[tab]&&live[tab].start&&!isStale(tab)){t=fmtTime((Date.now()-live[tab].start)/1000).replace(/^(\d+):/,(m,a)=>a+':')+' in sessione'}
   $('#clock').textContent=t;
 }
 setInterval(clock,1000);
