@@ -605,7 +605,13 @@ function renderHistory(){
 function backupBox(){return `<div class="banner" style="margin-bottom:10px"><div><small>Backup dello storico</small><strong>Salva o ripristina</strong></div><div style="display:flex;gap:6px"><button class="pill" data-act="export">Esporta</button><button class="pill" data-act="import">Importa</button></div></div>`}
 function doExport(){const blob=new Blob([JSON.stringify({v:1,sessions,live},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='palestra-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup creato: salvalo in File')}
 const imp=document.createElement('input');imp.type='file';imp.accept='application/json,.json';imp.hidden=true;document.body.appendChild(imp);
-imp.addEventListener('change',async()=>{const f=imp.files&&imp.files[0];if(!f)return;try{const d=JSON.parse(await f.text());const inc=Array.isArray(d)?d:d.sessions;if(!Array.isArray(inc))throw 0;const ids=new Set(sessions.map(s=>s.id));let n=0;for(const s of inc)if(s&&s.id&&!ids.has(s.id)){sessions.push(s);n++}LS.set('pg-sessions',sessions);render();toast(n+' sessioni importate')}catch(e){toast('File di backup non valido')}imp.value=''});
+imp.addEventListener('change',async()=>{const f=imp.files&&imp.files[0];if(!f)return;try{const d=JSON.parse(await f.text());const inc=Array.isArray(d)?d:d.sessions;if(!Array.isArray(inc))throw 0;
+  // File corretto (contrassegno «sostituisci»): rimpiazza lo storico, ma tiene le sessioni chiuse dopo l'ultima del file
+  if(!Array.isArray(d)&&d.sostituisci===true){const ok=inc.filter(s=>s&&s.id&&s.ts&&s.scheda);const inIds=new Set(ok.map(s=>s.id));const idN=s=>+String(s.id).slice(1)||0;const maxId=Math.max(0,...ok.map(idN));
+    const nuove=sessions.filter(s=>!inIds.has(s.id)&&idN(s)>maxId);
+    if(!confirm(`Il file corregge lo storico: le ${sessions.length} sessioni attuali diventano ${ok.length+nuove.length}${nuove.length===1?' (compresa 1 più recente del file)':nuove.length?` (comprese ${nuove.length} più recenti del file)`:''}. Procedo?`)){imp.value='';return}
+    sessions=[...ok,...nuove];LS.set('pg-sessions',sessions);render();toast('Storico corretto: '+sessions.length+' sessioni');imp.value='';return}
+  const ids=new Set(sessions.map(s=>s.id));let n=0;for(const s of inc)if(s&&s.id&&!ids.has(s.id)){sessions.push(s);n++}LS.set('pg-sessions',sessions);render();toast(n+' sessioni importate')}catch(e){toast('File di backup non valido')}imp.value=''});
 
 /* ---------- TIMER ---------- */
 let T=null, tInt=null, ac=null, wake=null;
