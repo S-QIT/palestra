@@ -396,6 +396,20 @@ const IDB={db:null,open(){return this.db||(this.db=new Promise((res,rej)=>{const
  async all(){const d=await this.open();return new Promise((res,rej)=>{const out={},t=d.transaction('photos'),s=t.objectStore('photos'),c=s.openCursor();c.onsuccess=()=>{const x=c.result;if(x){out[x.key]=x.value;x.continue()}else res(out)};c.onerror=()=>rej(c.error)})}};
 async function loadPhotos(){try{const all=await IDB.all();for(const [k,b] of Object.entries(all))photos[k]=URL.createObjectURL(b);if(Object.keys(all).length){const y=window.scrollY;render();window.scrollTo({top:y})}}catch(e){}}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+/* Correzione una tantum dello storico (concordata il 12/12/2026), si applica una volta sola:
+   via 3 doppioni del 28/10; durata tolta alle 4 sessioni oltre 180'; le due S1 aperte per giorni datate alla chiusura.
+   Tocca solo le sessioni elencate e solo se sono ancora nello stato sbagliato. */
+(function(){
+  if(LS.get('pg-fix-20261212',false))return;
+  const KEEP='s1793219255206',DUP=['s1793219257630','s1793219261122','s1793219261458'];
+  const MOD={s1792589401038:{dur:null},s1793046071218:{dur:null,ts:1793046071218},
+             s1794141389278:{dur:null,ts:1794141389278},s1795464129190:{dur:null}};
+  let ch=0;
+  if(sessions.some(s=>s.id===KEEP)){const n=sessions.length;sessions=sessions.filter(s=>!DUP.includes(s.id));ch+=n-sessions.length}
+  for(const s of sessions){const m=MOD[s.id];if(m&&(s.dur||0)>180){Object.assign(s,m);ch++}}
+  if(ch)LS.set('pg-sessions',sessions);
+  LS.set('pg-fix-20261212',true);
+})();
 let live=LS.get('pg-live',{1:null,2:null,3:null});
 let tab=null, userPicked=false, firstSync=true;
 const openMore=new Set();
